@@ -98,6 +98,7 @@ import dev.cfaz.timeclicker.ui.components.NeuTextField
 import dev.cfaz.timeclicker.ui.components.PillButton
 import dev.cfaz.timeclicker.ui.components.SegmentedControl
 import dev.cfaz.timeclicker.ui.icons.IconChooserSheet
+import dev.cfaz.timeclicker.ui.icons.IconColumns
 import dev.cfaz.timeclicker.ui.icons.iconLabel
 import dev.cfaz.timeclicker.ui.theme.AppIcons
 import dev.cfaz.timeclicker.ui.theme.TimeClickerTheme
@@ -835,7 +836,7 @@ private fun IconPicker(selected: TileIcon, original: TileIcon, accent: TileColor
 }
 
 // Shared by the colour and icon pickers so their cells line up.
-private const val PickerColumns = 6
+private const val PickerColumns = IconColumns
 private val PickerGap = 8.dp
 private val PickerCellHeight = 46.dp
 private val PickerCellShape = RoundedCornerShape(14.dp)
