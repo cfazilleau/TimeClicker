@@ -117,6 +117,8 @@ class HomeViewModel(
         // Only a newly given icon counts as used: reopening a tile to rename it doesn't reorder the history.
         if (draft.icon != saved.icon) settings.recordIconUse(draft.icon)
         if (draft.color != saved.color) settings.recordColorUse(draft.color)
+        // A tile moved to another group is followed there; without a group it only shows on All.
+        if (draft.groupId != saved.groupId) filter.value = draft.groupId?.let(GroupFilter::Group) ?: GroupFilter.All
         viewModelScope.launch {
             repository.updateTracker(saved.id, draft.toSpec())
             if (draft.resetCount) repository.resetCount(saved.id)

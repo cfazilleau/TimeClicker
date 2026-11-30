@@ -259,7 +259,8 @@ internal fun IconGrid(
     val chosen = remember(catalog, first) { first.mapNotNull { catalog[it] } }
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(56.dp),
+        // As many columns as the edit sheet's icon picker, so the palette lines up the same in both.
+        columns = GridCells.Fixed(IconColumns),
         modifier = modifier.fillMaxSize(),
         state = state,
         contentPadding = PaddingValues(
@@ -297,6 +298,9 @@ internal fun IconGrid(
         }
     }
 }
+
+/** How many icons a row holds, in the icon grids and in the edit sheet's colour and icon pickers. */
+internal const val IconColumns = 6
 
 /** A section title across the whole grid, with how many icons it has. */
 private fun LazyGridScope.header(key: String, title: String, count: Int) {

@@ -29,6 +29,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,10 +58,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.offset
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -89,11 +98,13 @@ import dev.cfaz.timeclicker.ui.components.NeuTextField
 import dev.cfaz.timeclicker.ui.components.PillButton
 import dev.cfaz.timeclicker.ui.components.SegmentedControl
 import dev.cfaz.timeclicker.ui.icons.IconChooserSheet
+import dev.cfaz.timeclicker.ui.icons.IconColumns
 import dev.cfaz.timeclicker.ui.icons.iconLabel
 import dev.cfaz.timeclicker.ui.theme.AppIcons
 import dev.cfaz.timeclicker.ui.theme.TimeClickerTheme
 import dev.cfaz.timeclicker.ui.theme.TileColors
 import dev.cfaz.timeclicker.ui.theme.rememberIconCatalog
+import dev.cfaz.timeclicker.ui.theme.rememberTileIcon
 import dev.cfaz.timeclicker.ui.time.TimeDisplayPicker
 import dev.cfaz.timeclicker.ui.time.tileTimeInfo
 import kotlinx.coroutines.launch
@@ -248,10 +259,13 @@ fun EditTileSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionLabel(stringResource(R.string.label_group))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Two rows at most: when there are more groups than fit, they scroll sideways.
+                TwoRowFlow(gap = 8.dp, bleed = PillScrollMargin) {
                     OptionPill(stringResource(R.string.group_none), draft.groupId == null) { draft = draft.copy(groupId = null) }
                     groups.forEach { group ->
-                        OptionPill(group.name, draft.groupId == group.id) { draft = draft.copy(groupId = group.id) }
+                        OptionPill(group.name, draft.groupId == group.id, rememberTileIcon(group.icon)) {
+                            draft = draft.copy(groupId = group.id)
+                        }
                     }
                     Row(
                         Modifier
@@ -529,21 +543,36 @@ internal fun SectionLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = TimeClickerTheme.palette.muted)
 }
 
+/** A pill to pick one option, with an [icon] before its text. Once picked, it scrolls itself into view. */
 @Composable
-private fun OptionPill(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun OptionPill(text: String, selected: Boolean, icon: ImageVector? = null, onClick: () -> Unit) {
     val palette = TimeClickerTheme.palette
     val shape = RoundedCornerShape(999.dp)
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val margin = with(LocalDensity.current) { PillScrollMargin.toPx() }
+    // With room on its sides, so it stops at the sheet's margin rather than against the screen's edge.
+    LaunchedEffect(selected, size) {
+        if (selected && size != IntSize.Zero) {
+            bringIntoView.bringIntoView(Rect(-margin, 0f, size.width + margin, size.height.toFloat()))
+        }
+    }
     val content: @Composable () -> Unit = {
-        Text(
-            text,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (selected) palette.onAccent else palette.text,
-            modifier = Modifier.padding(horizontal = 14.dp),
-        )
+        Row(
+            Modifier.padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val color = if (selected) palette.onAccent else palette.text
+            icon?.let { Icon(it, null, tint = color, modifier = Modifier.size(18.dp)) }
+            Text(text, style = MaterialTheme.typography.titleSmall, color = color)
+        }
     }
     if (selected) {
         Box(
             Modifier
+                .bringIntoViewRequester(bringIntoView)
+                .onSizeChanged { size = it }
                 .height(40.dp)
                 .clip(shape)
                 .background(palette.accent)
@@ -559,6 +588,59 @@ private fun OptionPill(text: String, selected: Boolean, onClick: () -> Unit) {
             blur = 10.dp,
             modifier = Modifier.height(40.dp),
         ) { content() }
+    }
+}
+
+/** The sheet's side margin, which the group pills scroll past. */
+private val PillScrollMargin = 20.dp
+
+/**
+ * Lays its items out in rows like a FlowRow, but never more than two: when they'd need more, they're split in two
+ * rows of about the same width, in order, and the rows scroll sideways together. It reaches [bleed] past the
+ * parent's padding on both sides, so the items scroll to the sheet's edges and their shadows aren't cut off.
+ */
+@Composable
+private fun TwoRowFlow(gap: Dp, bleed: Dp, content: @Composable () -> Unit) {
+    BoxWithConstraints(
+        Modifier.layout { measurable, constraints ->
+            val extra = (bleed * 2).roundToPx()
+            val placeable = measurable.measure(constraints.offset(horizontal = extra))
+            layout(placeable.width - extra, placeable.height) { placeable.place(-extra / 2, 0) }
+        },
+    ) {
+        val width = maxWidth - bleed * 2
+        Layout(content, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = bleed)) { measurables, _ ->
+            val limit = width.roundToPx()
+            val gapPx = gap.roundToPx()
+            val items = measurables.map { it.measure(Constraints()) }
+            if (items.isEmpty()) return@Layout layout(0, 0) {}
+            fun rowWidth(from: Int, to: Int) = (from until to).sumOf { items[it].width } + gapPx * (to - from - 1)
+
+            // Where each row starts when wrapping at the width, as a FlowRow would.
+            val starts = mutableListOf(0)
+            for (i in 1 until items.size) if (rowWidth(starts.last(), i + 1) > limit) starts += i
+            // Too many for two rows: split them where the wider of the two rows is the narrowest.
+            val rowStarts = if (starts.size <= 2) starts else {
+                listOf(0, (1 until items.size).minBy { maxOf(rowWidth(0, it), rowWidth(it, items.size)) })
+            }
+            val rows = (rowStarts + items.size).zipWithNext { from, to -> from until to }
+            val heights = rows.map { row -> row.maxOf { items[it].height } }
+            val totalWidth = rows.maxOf { rowWidth(it.first, it.last + 1) }
+            val totalHeight = heights.sum() + gapPx * (rows.size - 1)
+
+            layout(totalWidth, totalHeight) {
+                var y = 0
+                rows.forEachIndexed { r, row ->
+                    var x = 0
+                    row.forEach {
+                        val item = items[it]
+                        item.placeRelative(x, y + (heights[r] - item.height) / 2)
+                        x += item.width + gapPx
+                    }
+                    y += heights[r] + gapPx
+                }
+            }
+        }
     }
 }
 
@@ -754,7 +836,7 @@ private fun IconPicker(selected: TileIcon, original: TileIcon, accent: TileColor
 }
 
 // Shared by the colour and icon pickers so their cells line up.
-private const val PickerColumns = 6
+private const val PickerColumns = IconColumns
 private val PickerGap = 8.dp
 private val PickerCellHeight = 46.dp
 private val PickerCellShape = RoundedCornerShape(14.dp)
